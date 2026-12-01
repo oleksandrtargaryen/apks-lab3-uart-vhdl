@@ -88,6 +88,7 @@ icetime -d "$DEVICE" -P "$PACKAGE" -p "$PCF" -c "$FREQ_MHZ" -t ${CHIPDB:+-C "$CH
 echo "[6/6] Пост-синтезна симуляція: netlist GHDL (uart_top) + tb_uart"
 # Netlist після синтезу GHDL (--out=vhdl) перевіряється тим самим тестбенчем.
 PS="$OUT/postsynth"
+SIM_RC=0
 rm -rf "$PS" && mkdir -p "$PS"
 ghdl synth "${GF[@]}" -gCLK_FREQ="$CLK_FREQ" -gBAUD="$BAUD" --out=vhdl uart_top > "$PS/uart_top_syn.vhd"
 if [[ "$(uname)" == "Darwin" ]]; then
@@ -96,7 +97,7 @@ fi
 ( cd "$PS" && ghdl -a --std=08 --workdir="$PS" "$PS/uart_top_syn.vhd" "$ROOT/tb/tb_uart.vhd" \
     && ghdl -e --std=08 --workdir="$PS" tb_uart \
     && ghdl -r --std=08 --workdir="$PS" tb_uart -gG_CLK_FREQ="$CLK_FREQ" -gG_BAUD="$BAUD" \
-         --ieee-asserts=disable-at-0 --stop-time=20ms ) > "$REP/postsynth_sim_log.txt" 2>&1 || true
+         --ieee-asserts=disable-at-0 --stop-time=20ms ) > "$REP/postsynth_sim_log.txt" 2>&1 || SIM_RC=$?
 
 # --- Короткий підсумок ---
 {
@@ -122,3 +123,9 @@ fi
   echo "--- Пост-синтезна симуляція (netlist uart_top) ---"
   grep -E "SUMMARY|TEST PASSED|failure" "$REP/postsynth_sim_log.txt" | sed 's#^.*/tb/##' || echo "НЕ ПРОЙДЕНО"
 } | tee "$REP/summary.txt"
+
+# Пост-синтезна симуляція — це перевірка: падіння або відсутність TEST PASSED -> ненульовий код виходу.
+if [[ $SIM_RC -ne 0 ]] || ! grep -q "TEST PASSED" "$REP/postsynth_sim_log.txt"; then
+  echo "ПОМИЛКА: пост-синтезна симуляція не пройшла (код $SIM_RC), див. $REP/postsynth_sim_log.txt" >&2
+  exit 1
+fi
